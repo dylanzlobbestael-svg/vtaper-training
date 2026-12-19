@@ -149,13 +149,14 @@ function audio(){
  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();const im=new Float32Array(20);for(let n=1;n<20;n++)im[n]=1/n;wave=ac.createPeriodicWave(new Float32Array(20),im)}
  return ac.resume();
 }
-function session(){try{if(navigator.audioSession)navigator.audioSession.type=stream?'play-and-record':'playback'}catch(e){}}
+// Safari refuses the microphone while the type is 'playback', so set 'play-and-record' before asking for it.
+function session(type){try{if(navigator.audioSession)navigator.audioSession.type=type}catch(e){}}
 function hush(){if(voice){const t=ac.currentTime;voice.g.gain.cancelScheduledValues(t);voice.g.gain.setTargetAtTime(0,t,.02);voice.o.stop(t+.2);voice=null}}
 function pluck(){hush();if(lock<0)return;const o=ac.createOscillator(),g=ac.createGain(),f=ac.createBiquadFilter(),t=ac.currentTime+.02,q=hz(note(lock));
  o.setPeriodicWave(wave);o.frequency.value=q;f.type='lowpass';f.frequency.setValueAtTime(Math.min(q*16,9000),t);f.frequency.exponentialRampToValueAtTime(Math.max(q*5,500),t+1.5);
  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.5,t+.008);g.gain.setTargetAtTime(0,t+.01,1.1);o.connect(f).connect(g).connect(ac.destination);o.start(t);o.stop(t+6);voice={o,g}}
 function toneOff(){clearInterval(timer);hush();tone=false;deaf=performance.now()+400}
-function toneOn(){session();audio();tone=true;pluck();clearInterval(timer);timer=setInterval(pluck,2800);if(stream)show('',`Playing ${name(note(lock))}`,'Stop the note to go back to listening')}
+function toneOn(){session(stream?'play-and-record':'playback');audio();tone=true;pluck();clearInterval(timer);timer=setInterval(pluck,2800);if(stream)show('',`Playing ${name(note(lock))}`,'Stop the note to go back to listening')}
 
 // ---- microphone
 function pitch(b,rate){ // normalised autocorrelation
@@ -171,10 +172,12 @@ function pitch(b,rate){ // normalised autocorrelation
 var stream=null,node=null,loop=0,hist=[],heard=0,okSince=0,deaf=0,wake=null;
 async function listen(){
  if(stream)return;
- const ready=audio();
- try{session();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
- catch(e){$('start').hidden=false;show('','Microphone blocked','Allow it in your browser settings, then try again.');return}
- session();await ready;await ac.resume();
+ session('play-and-record');const ready=audio();
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+ catch(e){session('auto');$('start').hidden=false;
+  if(e.name==='NotAllowedError')show('','Microphone blocked','Allow the microphone for this site, then try again.');
+  else show('',"Couldn't start the mic",`Close other apps using it and try again. (${e.name})`);return}
+ await ready;await ac.resume();
  stream.getTracks()[0].onended=deafen;
  node=ac.createMediaStreamSource(stream);const an=ac.createAnalyser(),buf=new Float32Array(8192);an.fftSize=8192;node.connect(an);
  try{wake=await navigator.wakeLock.request('screen')}catch(e){}
